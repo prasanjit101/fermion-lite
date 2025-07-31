@@ -3,150 +3,110 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Mic, MicOff, Video, VideoOff, AlertCircle, Users } from "lucide-react";
+import { Mic, MicOff, Video, VideoOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import React from "react";
 import { ParticipantsView } from "@/components/blocks/participants";
+import { Device } from "mediasoup-client";
+import type { RtpCapabilities, Transport } from "mediasoup-client/types";
 
 export default function StreamPage() {
   const [roomId, setRoomId] = useState("");
   const [name, setName] = useState("");
   const [isMicOn, setIsMicOn] = useState(true);
   const [isCameraOn, setIsCameraOn] = useState(true);
-  const [isConnecting, setIsConnecting] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [connectionStatus, setConnectionStatus] = useState<string>("Initializing...");
   const localVideoRef = useRef<HTMLVideoElement>(null);
-  const socketRef = useRef<any>(null); // Add socket ref
-  const localStreamRef = useRef<MediaStream | null>(null); // Add localStream ref
+  const socketRef = useRef<any>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
   const [joinScreen, setJoinScreen] = useState(true);
   const [participants, setParticipants] = useState<{ id: string; stream: MediaStream }[]>([]);
+  const deviceRef = useRef<Device | null>(null);
+  const sendTransportRef = useRef<Transport | null>(null);
 
   const handleJoin = () => {
-    console.log("join");
     if (name && roomId) {
-      // Connect to the server and join the room
-      // Import io dynamically to avoid SSR issues
       import("socket.io-client").then(({ io }) => {
         const socket = io("http://localhost:3001");
-        socketRef.current = socket; // Store socket in ref
+        socketRef.current = socket;
 
-        socket.emit('joinRoom', { username: name, roomId }, (response: any) => {
-          toast.success("Joined room successfully.");
-          setConnectionStatus("Joined room successfully.");
-          setIsConnecting(false);
+        socket.on('routerRtpCapabilities', async (routerRtpCapabilities: RtpCapabilities) => {
+          const device = new Device();
+          await device.load({ routerRtpCapabilities });
+          deviceRef.current = device;
+
+          // Create a single transport for sending media
+          socket.emit('create-transport', true, async (transportOptions: any) => {
+            const transport = device.createSendTransport(transportOptions);
+            sendTransportRef.current = transport;
+
+            transport.on('connect', async ({ dtlsParameters }, callback, errback) => {
+              socket.emit('connect-transport', { transportId: transport.id, dtlsParameters }, () => {
+                callback();
+              });
+            });
+
+            transport.on('produce', async ({ kind, rtpParameters }, callback, errback) => {
+              socket.emit('produce', { kind, rtpParameters, transportId: transport.id }, ({ id }: { id: string }) => {
+                callback({ id });
+              });
+            });
+
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+            localStreamRef.current = stream;
+            if (localVideoRef.current) {
+              localVideoRef.current.srcObject = stream;
+            }
+
+            const videoTrack = stream.getVideoTracks()[0];
+            const audioTrack = stream.getAudioTracks()[0];
+
+            if (videoTrack) {
+              await transport.produce({ track: videoTrack });
+            }
+            if (audioTrack) {
+              await transport.produce({ track: audioTrack });
+            }
+          });
         });
 
-        socket.on('connect', () => {
-          console.log('Connected to server');
-          setConnectionStatus("Connected to server");
-        });
-
-        socket.on('disconnect', () => {
-          setConnectionStatus("Disconnected from server");
-        });
-
-        socket.on('roomJoined', (data) => {
-          console.log(`Joined room ${data.roomId} as ${data.username}`);
-          // Initialize media streams and UI updates here
-        });
-
-        socket.on('connect_error', (err: any) => {
-          setError("Connection error: " + err.message);
-          setConnectionStatus("Connection error");
-        });
+        socket.emit('joinRoom', { username: name, roomId });
+        setJoinScreen(false);
       });
-
-      setJoinScreen(false);
     } else {
       toast.error('Please enter your name and room ID');
     }
   }
 
   const handleMic = () => {
-    // Toggle audio enabled state
-    const newAudioEnabled = !isMicOn;
-    setIsMicOn(newAudioEnabled);
-
-    // Access the local video stream and toggle audio track
+    const newMicOn = !isMicOn;
+    setIsMicOn(newMicOn);
     if (localStreamRef.current) {
-      const audioTracks = localStreamRef.current.getAudioTracks();
-      if (audioTracks.length > 0) {
-        audioTracks[0].enabled = newAudioEnabled;
-      }
+      localStreamRef.current.getAudioTracks().forEach(track => track.enabled = newMicOn);
     }
   }
 
-  // Handle video button click
   const handleCamera = () => {
-    // Toggle video enabled state
-    const newVideoEnabled = !isCameraOn;
-    setIsCameraOn(newVideoEnabled);
-
-    // Access the local video stream and toggle video track
+    const newCameraOn = !isCameraOn;
+    setIsCameraOn(newCameraOn);
     if (localStreamRef.current) {
-      const videoTracks = localStreamRef.current.getVideoTracks();
-      if (videoTracks.length > 0) {
-        videoTracks[0].enabled = newVideoEnabled;
-      }
+      localStreamRef.current.getVideoTracks().forEach(track => track.enabled = newCameraOn);
     }
   }
 
   const handleLeave = () => {
-    console.log("leave");
-    if (socketRef.current) {
-      socketRef.current.emit('leaveRoom', { username: name, roomId });
-      socketRef.current.disconnect();
-    }
+    socketRef.current?.disconnect();
+    sendTransportRef.current?.close();
     localStreamRef.current?.getTracks().forEach(track => track.stop());
     setJoinScreen(true);
+    setParticipants([]);
   }
 
   useEffect(() => {
-    navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then((stream) => {
-      localStreamRef.current = stream;
-      // Add stream to participant view
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = stream;
-        localVideoRef.current.autoplay = true;
-        localVideoRef.current.muted = true;
-      }
-
-      addParticipantVideo('local', stream);
-
-
-      // Emit local stream to other participants
-      socketRef.current?.emit('newParticipant', { id: 'local', stream });
-
-      // Listen for new participants
-      socketRef.current?.on('newParticipant', ({ id, stream }: { id: string, stream: MediaStream }) => {
-        addParticipantVideo(id, stream);
-      });
-
-      // Listen for participant leaving
-      socketRef.current?.on('participantLeft', (id: string) => {
-        removeParticipantVideo(id);
-      });
-    }).catch((err) => {
-      toast.error("Error accessing camera and microphone");
-      console.error(err);
-    });
+    return () => {
+      handleLeave();
+    };
   }, []);
-
-  // Add participant to state
-  const addParticipantVideo = (id: string, stream: MediaStream) => {
-    setParticipants((prev) => {
-      // Prevent duplicates
-      if (prev.some((p) => p.id === id)) return prev;
-      return [...prev, { id, stream }];
-    });
-  };
-
-  // Remove participant from state
-  const removeParticipantVideo = (id: string) => {
-    setParticipants((prev) => prev.filter((p) => p.id !== id));
-  };
 
   return (
     <div className="container mx-auto flex flex-col items-center justify-center h-screen p-4 space-y-4">
@@ -161,7 +121,7 @@ export default function StreamPage() {
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex gap-4">
-              <video ref={localVideoRef} className="aspect-video w-full rounded-lg border shadow-lg" />
+              <video ref={localVideoRef} className="aspect-video w-full rounded-lg border shadow-lg" autoPlay muted />
             <Button variant={isMicOn ? "outline" : "destructive"} onClick={handleMic}>
               {isMicOn ? <Mic /> : <MicOff />}
             </Button>
@@ -178,4 +138,3 @@ export default function StreamPage() {
     </div>
   );
 }
-

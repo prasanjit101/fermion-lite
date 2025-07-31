@@ -94,7 +94,7 @@ importers:
         specifier: ^0.414.0
         version: 0.414.0(react@19.1.1)
       mediasoup-client:
-        specifier: ^3.7.0
+        specifier: ^3.14.0
         version: 3.14.0
       next:
         specifier: 15.3.0

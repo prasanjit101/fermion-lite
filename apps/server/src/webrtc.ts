@@ -1,22 +1,20 @@
 import type { types } from "mediasoup";
 
 export const createWebRtcTransport = async (router: types.Router) => {
-    const transport = await router.createWebRtcTransport({
-      listenIps: [{ ip: '0.0.0.0', announcedIp: 'YOUR_SERVER_IP' }],
-      enableUdp: true,
-      enableTcp: true,
-      preferUdp: true,
-    });
+  const transport = await router.createWebRtcTransport({
+    listenIps: [{ ip: process.env.MEDIASOUP_LISTEN_IP || '127.0.0.1', announcedIp: process.env.MEDIASOUP_ANNOUNCED_IP }],
+    enableUdp: true,
+    enableTcp: true,
+    preferUdp: true,
+  });
 
-    transport.on('dtlsstatechange', dtlsState => {
-      if (dtlsState === 'closed') {
-        transport.close();
-      }
-    });
-
-    transport.on('@close', () => {
-      console.log('Transport closed');
-    });
-
-    return transport;
+  return {
+    transport,
+    params: {
+      id: transport.id,
+      iceParameters: transport.iceParameters,
+      iceCandidates: transport.iceCandidates,
+      dtlsParameters: transport.dtlsParameters,
+    },
   };
+};
