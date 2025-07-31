@@ -1,0 +1,26 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "Debug Server",
+        "type": "node",
+        "request": "launch",
+        "runtimeExecutable": "pnpm",
+        "runtimeArgs": ["run", "dev"],
+        "cwd": "${workspaceFolder}/apps/server"
+      },
+      {
+        "name": "Debug Client",
+        "type": "node-terminal",
+        "request": "launch",
+        "command": "pnpm run dev",
+        "cwd": "${workspaceFolder}/apps/web"
+      }
+    ],
+    "compounds": [
+      {
+        "name": "Debug All",
+        "configurations": ["Debug Server", "Debug Client"]
+      }
+    ]
+  }

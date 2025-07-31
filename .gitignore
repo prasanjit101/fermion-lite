@@ -1,0 +1,4 @@
+node_modules
+.turbo
+docs/
+apps/server/hls/
