@@ -7,6 +7,8 @@ import { createWorker, router } from "./mediasoup";
 import { createWebRtcTransport } from "./webrtc";
 import type { types } from "mediasoup";
 import { startHlsRecorder, stopHlsRecorder } from "./hls";
+import fs from "fs";
+import path from "path";
 
 const app = express();
 const server = http.createServer(app);
@@ -38,6 +40,13 @@ const cleanupSocket = (socketId: string) => {
 
     room.sockets.delete(socketId);
 
+    // Clean up HLS files for this room
+    const hlsPath = path.join(process.cwd(), 'public', 'hls');
+    const roomHlsPath = path.join(hlsPath, roomId);
+    if (fs.existsSync(roomHlsPath)) {
+        fs.rmSync(roomHlsPath, { recursive: true });
+    }
+
     if (room.sockets.size === 0) {
         // If no one is left, clean up all producers for this room
         console.log(`Room ${roomId} is empty, closing all producers.`);
@@ -49,8 +58,7 @@ const cleanupSocket = (socketId: string) => {
         stopHlsRecorder(roomId);
     } else {
         // If others are left, check if this socket was a producer
-        // This part is tricky as we don't directly map socket to producer
-        // The producer's 'close' event is the most reliable way to handle this
+        // we don't directly map socket to producer so the producer's 'close' event is the most reliable way to handle this
     }
     console.log(`Cleaned up socket ${socketId} from room ${roomId}`);
 };

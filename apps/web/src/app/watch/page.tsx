@@ -31,7 +31,7 @@ export default function WatchPage() {
                 </div>
             ) : (
                 // If not watching, show the input to enter a room ID
-                <div className="flex flex-col gap-2">
+                    <div className="space-y-4">
                     <Label htmlFor="roomId">Enter Room ID to Watch</Label>
                     <Input
                         id="roomId"

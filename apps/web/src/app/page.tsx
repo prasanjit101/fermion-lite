@@ -11,9 +11,6 @@ export default function Home() {
     <div className="min-h-screen">
       <div className="flex flex-col items-center justify-center h-screen">
         <h1 className="text-4xl font-bold">Welcome to Fermion Lite</h1>
-        <p>
-          This is a simple live streaming platform built with Next.js, Mediasoup, and WebRTC.
-        </p>
       </div>
     </div>
   );

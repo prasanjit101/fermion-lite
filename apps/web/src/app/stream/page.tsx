@@ -111,7 +111,7 @@ export default function StreamPage() {
   return (
     <div className="container mx-auto flex flex-col items-center justify-center h-screen p-4 space-y-4">
       {joinScreen ? (
-        <div>
+        <div className="space-y-4">
           <Label>Enter your name</Label>
           <Input value={name} onChange={(e) => setName(e.target.value)} type="text" />
           <Label>Enter your roomId</Label>
@@ -120,17 +120,19 @@ export default function StreamPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="flex gap-4">
+            <div className="flex flex-col gap-4">
               <video ref={localVideoRef} className="aspect-video w-full rounded-lg border shadow-lg" autoPlay muted />
-            <Button variant={isMicOn ? "outline" : "destructive"} onClick={handleMic}>
-              {isMicOn ? <Mic /> : <MicOff />}
-            </Button>
-            <Button variant={isCameraOn ? "outline" : "destructive"} onClick={handleCamera}>
-              {isCameraOn ? <Video /> : <VideoOff />}
-            </Button>
-            <Button variant="destructive" onClick={handleLeave}>
-              Leave
-            </Button>
+              <div className="flex gap-4">
+                <Button variant={isMicOn ? "outline" : "destructive"} onClick={handleMic}>
+                  {isMicOn ? <Mic /> : <MicOff />}
+                </Button>
+                <Button variant={isCameraOn ? "outline" : "destructive"} onClick={handleCamera}>
+                  {isCameraOn ? <Video /> : <VideoOff />}
+                </Button>
+                <Button variant="destructive" onClick={handleLeave}>
+                  Leave
+                </Button>
+              </div>
           </div>
             <ParticipantsView participants={participants} />
         </div>

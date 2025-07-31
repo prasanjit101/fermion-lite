@@ -71,6 +71,8 @@ export const startHlsRecorder = async (router: types.Router, videoProducer: type
         rtpCapabilities: router.rtpCapabilities,
         paused: true,
     });
+  } else {
+    console.log(`No audio producer found for room ${roomId}`);
   }
 
   // Connect transport to localhost (FFmpeg will connect to these ports)
@@ -151,6 +153,9 @@ export const startHlsRecorder = async (router: types.Router, videoProducer: type
   // packets it gets might be inter-frames, which it discards and logs
   // "Keyframe missing", preventing the HLS playlist from being generated.
   await videoConsumer.requestKeyFrame();
+  if (audioConsumer) {
+    await audioConsumer.requestKeyFrame();
+  }
 };
 
 const createSdp = (
