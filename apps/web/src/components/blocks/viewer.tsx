@@ -5,19 +5,20 @@ import Hls from 'hls.js';
 
 interface ViewerProps {
   roomId: string;
+  producerId: string;
 }
 
-export const Viewer = ({ roomId }: ViewerProps) => {
+export const Viewer = ({ roomId, producerId }: ViewerProps) => {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    if (!roomId) return;
+    if (!roomId || !producerId) return;
 
     const video = videoRef.current;
     if (!video) return;
 
     const hls = new Hls();
-    const hlsUrl = `http://localhost:3001/hls/${roomId}/index.m3u8`;
+    const hlsUrl = `http://localhost:3001/hls/${roomId}/${producerId}/index.m3u8`;
 
     const checkStream = async () => {
         try {
@@ -53,7 +54,7 @@ export const Viewer = ({ roomId }: ViewerProps) => {
       clearInterval(interval);
       hls.destroy();
     };
-  }, [roomId]);
+  }, [roomId, producerId]);
 
   return (
     <div className="aspect-video w-full bg-black">

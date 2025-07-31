@@ -6,7 +6,7 @@ import { Server, Socket } from "socket.io";
 import { createWorker, router } from "./mediasoup";
 import { createWebRtcTransport } from "./webrtc";
 import type { types } from "mediasoup";
-import { startHlsRecorder, stopHlsRecorder } from "./hls";
+import { startHlsRecorder, stopHlsRecorder, getProducers } from "./hls";
 import fs from "fs";
 import path from "path";
 
@@ -20,14 +20,19 @@ app.get("/healthz", (_req, res) => {
   res.status(200).send("OK");
 });
 
+app.get('/rooms/:roomId/producers', (req, res) => {
+    const { roomId } = req.params;
+    const producers = getProducers(roomId);
+    res.json(producers);
+});
+
 const io = new Server(server, {
   cors: { origin: "*" }
 });
 
 // Data structures to manage rooms, producers, and transports
-const rooms = new Map<string, { sockets: Set<string>, producers: Set<string> }>();
+const rooms = new Map<string, { sockets: Set<string>, producers: Map<string, { video?: types.Producer, audio?: types.Producer }> }>();
 const transports = new Map<string, types.Transport>();
-const producers = new Map<string, types.Producer>();
 const socketToRoom = new Map<string, string>();
 
 const cleanupSocket = (socketId: string) => {
@@ -40,25 +45,25 @@ const cleanupSocket = (socketId: string) => {
 
     room.sockets.delete(socketId);
 
-    // Clean up HLS files for this room
-    const hlsPath = path.join(process.cwd(), 'public', 'hls');
-    const roomHlsPath = path.join(hlsPath, roomId);
-    if (fs.existsSync(roomHlsPath)) {
-        fs.rmSync(roomHlsPath, { recursive: true });
+    const producerInfo = room.producers.get(socketId);
+    if (producerInfo) {
+        if (producerInfo.video) {
+            stopHlsRecorder(roomId, producerInfo.video.id);
+            producerInfo.video.close();
+        }
+        if (producerInfo.audio) {
+            producerInfo.audio.close();
+        }
+        room.producers.delete(socketId);
     }
 
     if (room.sockets.size === 0) {
-        // If no one is left, clean up all producers for this room
-        console.log(`Room ${roomId} is empty, closing all producers.`);
-        room.producers.forEach(producerId => {
-            producers.get(producerId)?.close();
-            producers.delete(producerId);
-        });
+        console.log(`Room ${roomId} is empty, closing the room.`);
         rooms.delete(roomId);
-        stopHlsRecorder(roomId);
-    } else {
-        // If others are left, check if this socket was a producer
-        // we don't directly map socket to producer so the producer's 'close' event is the most reliable way to handle this
+        const roomHlsPath = path.join(process.cwd(), 'public', 'hls', roomId);
+        if (fs.existsSync(roomHlsPath)) {
+            fs.rmSync(roomHlsPath, { recursive: true });
+        }
     }
     console.log(`Cleaned up socket ${socketId} from room ${roomId}`);
 };
@@ -74,12 +79,11 @@ io.on('connection', (socket: Socket) => {
         socketToRoom.set(socket.id, roomId);
 
         if (!rooms.has(roomId)) {
-            rooms.set(roomId, { sockets: new Set(), producers: new Set() });
+            rooms.set(roomId, { sockets: new Set(), producers: new Map() });
         }
         rooms.get(roomId)!.sockets.add(socket.id);
 
-      // Don't immediately send existing producers - let the client request them when ready
-      console.log(`${username} joined room ${roomId}`);
+        console.log(`${username} joined room ${roomId}`);
     });
 
     socket.on('create-transport', async (isProducer, callback) => {
@@ -112,25 +116,32 @@ io.on('connection', (socket: Socket) => {
         }
 
         const producer = await transport.produce({ kind, rtpParameters });
-        producers.set(producer.id, producer);
-        rooms.get(roomId)!.producers.add(producer.id);
+        const room = rooms.get(roomId)!;
+        if (!room.producers.has(socket.id)) {
+            room.producers.set(socket.id, {});
+        }
+        const producerInfo = room.producers.get(socket.id)!;
+        if (kind === 'video') {
+            producerInfo.video = producer;
+        } else if (kind === 'audio') {
+            producerInfo.audio = producer;
+        }
 
         producer.observer.on('close', () => {
             console.log(`Producer ${producer.id} closed`);
-            producers.delete(producer.id);
-            const room = rooms.get(roomId);
-            if (room) {
-                room.producers.delete(producer.id);
-                io.to(roomId).emit('producer-closed', producer.id);
+            const producerInfo = room.producers.get(socket.id);
+            if (producerInfo) {
+                if (kind === 'video') producerInfo.video = undefined;
+                if (kind === 'audio') producerInfo.audio = undefined;
+                if (!producerInfo.video && !producerInfo.audio) {
+                    room.producers.delete(socket.id);
+                }
             }
+            io.to(roomId).emit('producer-closed', producer.id);
         });
 
-        const roomProducers = Array.from(rooms.get(roomId)!.producers).map(id => producers.get(id)!).filter(p => p);
-        const videoProducer = roomProducers.find(p => p.kind === 'video');
-        const audioProducer = roomProducers.find(p => p.kind === 'audio');
-
-        if (videoProducer) {
-            await startHlsRecorder(router, videoProducer, audioProducer, roomId);
+        if (producerInfo.video) {
+            await startHlsRecorder(router, producerInfo.video, producerInfo.audio, roomId);
         }
 
         console.log(`Producer ${producer.id} created in room ${roomId}`);
@@ -140,42 +151,61 @@ io.on('connection', (socket: Socket) => {
 
     socket.on('consume', async ({ rtpCapabilities, producerId, transportId }, callback) => {
         const transport = transports.get(transportId);
-        if (!producers.has(producerId) || !transport) {
+        let producerToConsume: types.Producer | undefined;
+
+        // Find the producer with the given ID
+        for (const [_, producerInfo] of rooms.get(socketToRoom.get(socket.id)!)!.producers) {
+            if (producerInfo.video?.id === producerId) {
+                producerToConsume = producerInfo.video;
+                break;
+            }
+            if (producerInfo.audio?.id === producerId) {
+                producerToConsume = producerInfo.audio;
+                break;
+            }
+        }
+
+        if (!producerToConsume || !transport) {
             return callback({ error: 'producer or transport not found' });
         }
 
-        if (!router.canConsume({ producerId, rtpCapabilities })) {
+        if (!router.canConsume({ producerId: producerToConsume.id, rtpCapabilities })) {
             return callback({ error: 'cannot consume' });
         }
 
         const consumer = await transport.consume({
-            producerId,
+            producerId: producerToConsume.id,
             rtpCapabilities,
             paused: false,
         });
 
         console.log('Consumer created:', consumer.id);
 
-      callback({
-        id: consumer.id,
-        producerId: consumer.producerId,
-        kind: consumer.kind,
-        rtpParameters: consumer.rtpParameters
-      });
+        callback({
+            id: consumer.id,
+            producerId: consumer.producerId,
+            kind: consumer.kind,
+            rtpParameters: consumer.rtpParameters
+        });
     });
 
-  socket.on('get-existing-producers', () => {
-    const roomId = socketToRoom.get(socket.id);
-    if (!roomId) return;
+    socket.on('get-existing-producers', () => {
+        const roomId = socketToRoom.get(socket.id);
+        if (!roomId) return;
 
-    const room = rooms.get(roomId);
-    if (!room) return;
+        const room = rooms.get(roomId);
+        if (!room) return;
 
-    const producerIds = Array.from(room.producers);
-    if (producerIds.length > 0) {
-      console.log(`Sending existing producers to ${socket.id}:`, producerIds);
-      socket.emit('existing-producers', producerIds);
-    }
+        const producerIds: string[] = [];
+        room.producers.forEach(p => {
+            if (p.video) producerIds.push(p.video.id);
+            if (p.audio) producerIds.push(p.audio.id);
+        });
+
+        if (producerIds.length > 0) {
+            console.log(`Sending existing producers to ${socket.id}:`, producerIds);
+            socket.emit('existing-producers', producerIds);
+        }
     });
 
     socket.on('disconnect', () => {

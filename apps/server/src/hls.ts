@@ -28,24 +28,40 @@ if (!fs.existsSync(hlsPath)) {
   fs.mkdirSync(hlsPath, { recursive: true });
 }
 
-const recorders = new Map<string, { process: ChildProcess, transport: types.PlainTransport }>();
+const recorders = new Map<string, Map<string, { process: ChildProcess, transport: types.PlainTransport }>>();
 
-export const stopHlsRecorder = (roomId: string) => {
-    const recorder = recorders.get(roomId);
+export const getProducers = (roomId: string) => {
+  const roomRecorders = recorders.get(roomId);
+  if (roomRecorders) {
+    return Array.from(roomRecorders.keys());
+  }
+  return [];
+}
+
+export const stopHlsRecorder = (roomId: string, producerId: string) => {
+  const roomRecorders = recorders.get(roomId);
+  if (roomRecorders) {
+    const recorder = roomRecorders.get(producerId);
     if (recorder) {
-        recorder.process.kill('SIGINT');
-        recorder.transport.close();
-        recorders.delete(roomId);
-        console.log(`HLS recorder stopped for room ${roomId}`);
+      recorder.process.kill('SIGINT');
+      recorder.transport.close();
+          roomRecorders.delete(producerId);
+          if (roomRecorders.size === 0) {
+              recorders.delete(roomId);
+          }
+          console.log(`HLS recorder stopped for room ${roomId}, producer ${producerId}`);
+        }
     }
 }
 
 export const startHlsRecorder = async (router: types.Router, videoProducer: types.Producer, audioProducer: types.Producer | undefined, roomId: string) => {
-  if (recorders.has(roomId)) {
+  const producerId = videoProducer.id;
+  let roomRecorders = recorders.get(roomId);
+  if (roomRecorders && roomRecorders.has(producerId)) {
     return;
   }
 
-  const roomHlsPath = path.join(hlsPath, roomId);
+  const roomHlsPath = path.join(hlsPath, roomId, producerId);
   if (!fs.existsSync(roomHlsPath)) {
     fs.mkdirSync(roomHlsPath, { recursive: true });
   }
@@ -132,7 +148,8 @@ export const startHlsRecorder = async (router: types.Router, videoProducer: type
   console.log(`Transport ports - RTP: ${transport.tuple.localPort}`);
 
   const ffmpegProcess = spawn(ffmpeg!, ffmpegArgs);
-  recorders.set(roomId, { process: ffmpegProcess, transport });
+  if (!roomRecorders) recorders.set(roomId, roomRecorders = new Map());
+  roomRecorders.set(producerId, { process: ffmpegProcess, transport });
 
   ffmpegProcess.stdout.on('data', (data) => console.log(`ffmpeg stdout: ${data}`));
   ffmpegProcess.stderr.on('data', (data) => console.error(`ffmpeg stderr: ${data}`));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,27 +10,36 @@ export default function WatchPage() {
     const [roomId, setRoomId] = useState("");
     const [isWatching, setIsWatching] = useState(false);
     const [inputRoomId, setInputRoomId] = useState("");
+    const [producerIds, setProducerIds] = useState<string[]>([]);
 
-    // Function to handle joining the room
-    const handleWatch = () => {
+    const handleWatch = async () => {
         if (inputRoomId) {
-            setRoomId(inputRoomId);
-            setIsWatching(true);
+            try {
+                const response = await fetch(`http://localhost:3001/rooms/${inputRoomId}/producers`);
+                const producers = await response.json();
+                setProducerIds(producers);
+                setRoomId(inputRoomId);
+                setIsWatching(true);
+            } catch (error) {
+                console.error("Error fetching producers:", error);
+            }
         }
     };
 
     return (
         <div className="min-h-screen container mx-auto flex flex-col items-center justify-center p-4 space-y-4">
             {isWatching ? (
-                // If watching, display the viewer component
-                <div className="w-full max-w-4xl">
-                    <Viewer roomId={roomId} />
-                    <Button onClick={() => setIsWatching(false)} className="mt-4">
-                        Watch another stream
+                <div className="w-full max-w-4xl flex flex-col items-center gap-4">
+                    <div className="flex gap-4">
+                        {producerIds.map(producerId => (
+                            <Viewer key={producerId} roomId={roomId} producerId={producerId} />
+                        ))}
+                    </div>
+                    <Button onClick={() => setIsWatching(false)} className="mt-4 mx-auto">
+                        Leave Room
                     </Button>
                 </div>
             ) : (
-                // If not watching, show the input to enter a room ID
                     <div className="space-y-4">
                     <Label htmlFor="roomId">Enter Room ID to Watch</Label>
                     <Input
