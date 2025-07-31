@@ -29,20 +29,26 @@ const io = new Server(server);
 io.on('connection', (socket) => {
   console.log('New client connected');
 
-  // Handle client requests for MediaSoup
-  socket.on('joinRoom', async (roomId, callback) => {
-    // Room joining logic
-    console.log(`Client joined room: ${roomId}`);
 
-    // Create a transport for the client
-    const transport = await createWebRtcTransport(router);
-    callback({ transportOptions: transport });
+  socket.on('joinRoom', async ({ username, roomId }) => {
+    console.log(`${username} is joining room: ${roomId}`);
+    // Create or join room logic
+    socket.join(roomId);
+    io.to(roomId).emit('roomJoined', { username, roomId });
 
-    // Handle additional signaling events here
-  });
 
-  socket.on('disconnect', () => {
-    console.log('Client disconnected');
+    socket.on('newParticipant', ({ id, stream }) => {
+      socket.to(roomId).emit('newParticipant', { id, stream });
+    });
+
+    socket.on('leaveRoom', ({ username, roomId }) => {
+      socket.leave(roomId);
+      socket.to(roomId).emit('participantLeft', username);
+    });
+
+    socket.on('disconnect', () => {
+      console.log('Client disconnected');
+    });
   });
 });
 
