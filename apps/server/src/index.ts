@@ -9,9 +9,6 @@ import { fileURLToPath } from 'url';
 import { createWebRtcTransport } from "./webrtc";
 import type { types } from "mediasoup";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 const app = express();
 const server = http.createServer(app);
 app.use(express.static('public'));
