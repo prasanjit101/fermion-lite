@@ -4,15 +4,14 @@ import express from "express";
 import http from "http";
 import { Server, Socket } from "socket.io";
 import { createWorker, router } from "./mediasoup";
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { createWebRtcTransport } from "./webrtc";
 import type { types } from "mediasoup";
+import { startHlsRecorder, stopHlsRecorder } from "./hls";
 
 const app = express();
 const server = http.createServer(app);
-app.use(express.static('public'));
 app.use(cors());
+app.use(express.static('public'));
 app.use(express.json());
 
 app.get("/healthz", (_req, res) => {
@@ -47,6 +46,7 @@ const cleanupSocket = (socketId: string) => {
             producers.delete(producerId);
         });
         rooms.delete(roomId);
+        stopHlsRecorder(roomId);
     } else {
         // If others are left, check if this socket was a producer
         // This part is tricky as we don't directly map socket to producer
@@ -113,10 +113,17 @@ io.on('connection', (socket: Socket) => {
             const room = rooms.get(roomId);
             if (room) {
                 room.producers.delete(producer.id);
-                // Notify room that a producer has left
                 io.to(roomId).emit('producer-closed', producer.id);
             }
         });
+
+        const roomProducers = Array.from(rooms.get(roomId)!.producers).map(id => producers.get(id)!).filter(p => p);
+        const videoProducer = roomProducers.find(p => p.kind === 'video');
+        const audioProducer = roomProducers.find(p => p.kind === 'audio');
+
+        if (videoProducer) {
+            await startHlsRecorder(router, videoProducer, audioProducer, roomId);
+        }
 
         console.log(`Producer ${producer.id} created in room ${roomId}`);
         socket.to(roomId).emit('new-producer', producer.id);
@@ -141,7 +148,6 @@ io.on('connection', (socket: Socket) => {
 
         console.log('Consumer created:', consumer.id);
 
-      // Return the proper consumer parameters
       callback({
         id: consumer.id,
         producerId: consumer.producerId,

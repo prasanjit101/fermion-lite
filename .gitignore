@@ -1,4 +1,4 @@
 node_modules
 .turbo
 docs/
-apps/server/hls/
+apps/server/public/hls/
