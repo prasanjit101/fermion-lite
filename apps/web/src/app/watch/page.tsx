@@ -32,7 +32,7 @@ export default function WatchPage() {
                 <div className="w-full max-w-4xl flex flex-col items-center gap-4">
                     <div className="flex gap-4">
                         {producerIds.map(producerId => (
-                            <Viewer key={producerId} roomId={roomId} producerId={producerId} />
+                            <Viewer key={producerId} roomId={roomId} producerId={producerId} className="w-64 h-64" />
                         ))}
                     </div>
                     <Button onClick={() => setIsWatching(false)} className="mt-4 mx-auto">

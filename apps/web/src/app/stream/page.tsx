@@ -120,9 +120,10 @@ export default function StreamPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+            <p className="text-sm text-gray-500">Room ID: {roomId}</p>
             <div className="flex flex-col gap-4 items-center">
               <div className="flex gap-4">
-                <video ref={localVideoRef} className="aspect-video w-full rounded-lg border shadow-lg" autoPlay muted />
+                <video ref={localVideoRef} className="aspect-video w-full rounded-lg border shadow-lg" muted autoPlay />
                 <ParticipantsView roomId={roomId} selfProducerId={selfProducerId} />
               </div>
               <div className="flex gap-4">
