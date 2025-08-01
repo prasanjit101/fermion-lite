@@ -2,13 +2,15 @@
 
 import { useEffect, useRef } from 'react';
 import Hls from 'hls.js';
+import { cn } from '@/lib/utils';
 
 interface ViewerProps {
   roomId: string;
   producerId: string;
+  className?: string;
 }
 
-export const Viewer = ({ roomId, producerId }: ViewerProps) => {
+export const Viewer = ({ roomId, producerId, className }: ViewerProps) => {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export const Viewer = ({ roomId, producerId }: ViewerProps) => {
   }, [roomId, producerId]);
 
   return (
-    <div className="aspect-video w-full bg-black">
+    <div className={cn("aspect-video w-full bg-black", className)}>
       <video ref={videoRef} className="w-full h-full" controls />
     </div>
   );

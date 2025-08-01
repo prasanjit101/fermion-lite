@@ -20,7 +20,7 @@ export default function StreamPage() {
   const socketRef = useRef<any>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const [joinScreen, setJoinScreen] = useState(true);
-  const [participants, setParticipants] = useState<{ id: string; stream: MediaStream }[]>([]);
+  const [selfProducerId, setSelfProducerId] = useState<string | null>(null);
   const deviceRef = useRef<Device | null>(null);
   const sendTransportRef = useRef<Transport | null>(null);
 
@@ -48,6 +48,7 @@ export default function StreamPage() {
 
             transport.on('produce', async ({ kind, rtpParameters }, callback, errback) => {
               socket.emit('produce', { kind, rtpParameters, transportId: transport.id }, ({ id }: { id: string }) => {
+                setSelfProducerId(id);
                 callback({ id });
               });
             });
@@ -99,7 +100,6 @@ export default function StreamPage() {
     sendTransportRef.current?.close();
     localStreamRef.current?.getTracks().forEach(track => track.stop());
     setJoinScreen(true);
-    setParticipants([]);
   }
 
   useEffect(() => {
@@ -120,8 +120,11 @@ export default function StreamPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-4">
-              <video ref={localVideoRef} className="aspect-video w-full rounded-lg border shadow-lg" autoPlay muted />
+            <div className="flex flex-col gap-4 items-center">
+              <div className="flex gap-4">
+                <video ref={localVideoRef} className="aspect-video w-full rounded-lg border shadow-lg" autoPlay muted />
+                <ParticipantsView roomId={roomId} selfProducerId={selfProducerId} />
+              </div>
               <div className="flex gap-4">
                 <Button variant={isMicOn ? "outline" : "destructive"} onClick={handleMic}>
                   {isMicOn ? <Mic /> : <MicOff />}
@@ -133,8 +136,7 @@ export default function StreamPage() {
                   Leave
                 </Button>
               </div>
-          </div>
-            <ParticipantsView participants={participants} />
+            </div>
         </div>
       )}
     </div>
